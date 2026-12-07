@@ -73,8 +73,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: crate-ci/typos@v1
 
-  action-smoke:
-    name: Smoke test GitHub Action
+  commits:
+    name: Commit messages
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,15 +84,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build CLI binary
         run: cargo build --release --bin convcommit --locked
-      - name: Test PR title mode
+      - name: Dogfood commit messages
+        uses: ./
+        with:
+          mode: commits
+          binary: ./target/release/convcommit
+      - name: Dogfood pull request title
+        if: github.event_name == 'pull_request'
+        uses: ./
+        with:
+          mode: pr-title
+          binary: ./target/release/convcommit
+      - name: Smoke test PR title mode on push
+        if: github.event_name != 'pull_request'
         uses: ./
         with:
           mode: pr-title
           pr-title: "feat(ci): add action smoke test"
-          binary: ./target/release/convcommit
-      - name: Dogfood commit messages on pull requests
-        if: github.event_name == 'pull_request'
-        uses: ./
-        with:
-          mode: commits
           binary: ./target/release/convcommit
