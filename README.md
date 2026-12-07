@@ -6,9 +6,12 @@
 [![docs.rs](https://img.shields.io/docsrs/convcommit-core?style=flat-square&label=docs.rs)](https://docs.rs/convcommit-core)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 
-A fast, zero-runtime-dependency Rust CLI, library, git hook, and GitHub Action for
-verifying [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
-and **present-tense imperative** commit subjects.
+A self-contained, single-binary Rust CLI (~1 MB, ~500 KB gzipped), library, git hook,
+and GitHub Action for verifying
+[Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) and
+**present-tense imperative** commit subjects. No Python, Node, or external NLP model
+downloads required (only `git` on `PATH` for `--range`): ~10 ms CLI invocation and
+sub-microsecond per-commit validation in `convcommit-core`.
 
 ```text
 FAIL 3a9f1c2: fix: added missing field
@@ -162,6 +165,15 @@ assert_eq!(
 
 To plug in a custom imperative mood backend, implement `convcommit_core::ImperativeChecker`
 and construct `Validator::with_imperative_checker(config, Arc::new(my_checker))`.
+
+## Benchmarks
+
+Run the zero-dependency in-process (`convcommit-core`) and end-to-end CLI invocation
+benchmarks:
+
+```shell
+cargo bench --workspace --locked
+```
 
 ## License
 
