@@ -162,7 +162,8 @@ fn binary_search_line<'a>(
             .position(|&b| b == b'\n')
             .map_or(hi, |offset| mid + offset);
 
-        let line = &data[line_start..line_end];
+        let raw_line = &data[line_start..line_end];
+        let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
         match extract_key(line).cmp(key) {
             Ordering::Equal => return Some(line),
             Ordering::Less => lo = (line_end + 1).min(hi),
@@ -176,8 +177,8 @@ fn binary_search_line<'a>(
 #[cfg(test)]
 mod tests {
     use crate::lexicon::{
-        DEV_VERBS, NON_IMPERATIVE, VERB_EXCEPTIONS_RAW, VERBS_RAW, irregular_verb_lemma,
-        is_default_non_imperative, is_dev_verb, is_wordnet_verb,
+        DEV_VERBS, NON_IMPERATIVE, VERB_EXCEPTIONS_RAW, VERBS_RAW, binary_search_line,
+        irregular_verb_lemma, is_default_non_imperative, is_dev_verb, is_wordnet_verb,
     };
 
     #[test]
@@ -235,5 +236,28 @@ mod tests {
         assert!(is_default_non_imperative("found"));
         assert!(is_default_non_imperative("bug"));
         assert!(!is_default_non_imperative("add"));
+    }
+
+    #[test]
+    fn binary_search_handles_crlf_line_endings() {
+        let crlf_verbs = b"add\r\nbound\r\nclarify\r\nwrite\r\n";
+        for word in ["add", "bound", "clarify", "write"] {
+            assert_eq!(
+                binary_search_line(crlf_verbs, word.as_bytes(), |line| line),
+                Some(word.as_bytes()),
+                "failed to find {word} in CRLF table"
+            );
+        }
+        assert_eq!(
+            binary_search_line(crlf_verbs, b"missing", |line| line),
+            None
+        );
+
+        let crlf_exc = b"did\tdo\r\nfound\tfind\r\nwrote\twrite\r\n";
+        let row = binary_search_line(crlf_exc, b"wrote", |line| {
+            line.split(|&b| b == b'\t').next().unwrap_or(line)
+        })
+        .expect("found wrote");
+        assert_eq!(row, b"wrote\twrite");
     }
 }
