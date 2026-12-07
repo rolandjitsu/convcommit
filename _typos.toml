@@ -1,0 +1,17 @@
+# Spell checking (crate-ci/typos), run by the local prek hook and the CI `typos` job.
+[files]
+# Embedded WordNet verb and irregular inflection tables contain archaic/rare English forms.
+extend-exclude = [
+    "crates/convcommit-core/data/*",
+]
+
+[default.extend-words]
+# Deliberate test strings, tool names, and domain terms.
+convcommit = "convcommit"
+knope = "knope"
+binstall = "binstall"
+musl = "musl"
+frobnicate = "frobnicate"
+frobnicated = "frobnicated"
+subjet = "subjet"
+rolandjitsu = "rolandjitsu"

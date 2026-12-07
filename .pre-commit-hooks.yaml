@@ -1,0 +1,7 @@
+- id: convcommit
+  name: convcommit
+  description: Verify Conventional Commits and present-tense imperative commit subjects
+  entry: convcommit
+  language: rust
+  stages: [commit-msg]
+  always_run: true

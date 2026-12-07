@@ -1,0 +1,196 @@
+name: convcommit
+description: Verify Conventional Commits and present-tense imperative commit subjects
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  mode:
+    description: "Validation mode: 'commits', 'pr-title', or 'both'"
+    required: false
+    default: commits
+  range:
+    description: "Git revision range to check (defaults to PR base..head or push range)"
+    required: false
+    default: ""
+  pr-title:
+    description: "Pull request title to check when mode is 'pr-title' or 'both'"
+    required: false
+    default: ""
+  config:
+    description: "Optional path to convcommit.toml"
+    required: false
+    default: ""
+  args:
+    description: "Extra CLI flags passed to convcommit"
+    required: false
+    default: ""
+  version:
+    description: "Release tag to download (for example 'v0.1.0' or 'latest'; defaults to action ref if tagged)"
+    required: false
+    default: ""
+  repository:
+    description: "GitHub repository hosting convcommit releases"
+    required: false
+    default: ""
+  binary:
+    description: "Optional path to an already installed convcommit binary (skips download)"
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve convcommit binary
+      id: install
+      shell: bash
+      env:
+        INPUT_BINARY: ${{ inputs.binary }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_REPOSITORY: ${{ inputs.repository }}
+        ACTION_REF: ${{ github.action_ref }}
+        ACTION_REPO: ${{ github.action_repository }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+
+        if [ -n "${INPUT_BINARY}" ]; then
+          echo "bin=${INPUT_BINARY}" >> "${GITHUB_OUTPUT}"
+          exit 0
+        fi
+
+        repo="${INPUT_REPOSITORY:-${ACTION_REPO}}"
+        if [ -z "${repo}" ]; then
+          echo "::error::Unable to determine release repository; pass inputs.repository or inputs.binary."
+          exit 1
+        fi
+
+        version="${INPUT_VERSION}"
+        if [ -z "${version}" ]; then
+          if [[ "${ACTION_REF}" == v* ]]; then
+            version="${ACTION_REF}"
+          else
+            version="latest"
+          fi
+        fi
+
+        case "${RUNNER_OS}:${RUNNER_ARCH}" in
+          Linux:X64)    target="x86_64-unknown-linux-musl"; ext="tar.gz" ;;
+          Linux:ARM64)  target="aarch64-unknown-linux-musl"; ext="tar.gz" ;;
+          macOS:X64)    target="x86_64-apple-darwin"; ext="tar.gz" ;;
+          macOS:ARM64)  target="aarch64-apple-darwin"; ext="tar.gz" ;;
+          Windows:X64)  target="x86_64-pc-windows-msvc"; ext="zip" ;;
+          *)
+            echo "::error::Unsupported runner platform: ${RUNNER_OS}/${RUNNER_ARCH}"
+            exit 1
+            ;;
+        esac
+
+        archive="convcommit-${target}.${ext}"
+        if [ "${version}" = "latest" ]; then
+          base_url="https://github.com/${repo}/releases/latest/download"
+        else
+          base_url="https://github.com/${repo}/releases/download/${version}"
+        fi
+
+        install_dir="${RUNNER_TEMP}/convcommit-bin"
+        mkdir -p "${install_dir}"
+
+        curl_args=(-fsSL)
+        if [ -n "${GH_TOKEN:-}" ]; then
+          curl_args+=(-H "Authorization: Bearer ${GH_TOKEN}")
+        fi
+
+        curl "${curl_args[@]}" "${base_url}/${archive}" -o "${install_dir}/${archive}"
+        curl "${curl_args[@]}" "${base_url}/SHA256SUMS.txt" -o "${install_dir}/SHA256SUMS.txt"
+
+        expected="$(grep " ${archive}$" "${install_dir}/SHA256SUMS.txt" | awk '{print $1}')"
+        if [ -z "${expected}" ]; then
+          echo "::error::Checksum entry for ${archive} not found in SHA256SUMS.txt"
+          exit 1
+        fi
+
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual="$(sha256sum "${install_dir}/${archive}" | awk '{print $1}')"
+        else
+          actual="$(shasum -a 256 "${install_dir}/${archive}" | awk '{print $1}')"
+        fi
+
+        if [ "${expected}" != "${actual}" ]; then
+          echo "::error::SHA256 mismatch for ${archive} (expected ${expected}, got ${actual})"
+          exit 1
+        fi
+
+        if [ "${ext}" = "zip" ]; then
+          unzip -qo "${install_dir}/${archive}" -d "${install_dir}"
+          bin_path="${install_dir}/convcommit.exe"
+        else
+          tar -xzf "${install_dir}/${archive}" -C "${install_dir}"
+          bin_path="${install_dir}/convcommit"
+          chmod +x "${bin_path}"
+        fi
+
+        echo "bin=${bin_path}" >> "${GITHUB_OUTPUT}"
+
+    - name: Run convcommit
+      shell: bash
+      env:
+        CONVCOMMIT_BIN: ${{ steps.install.outputs.bin }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_RANGE: ${{ inputs.range }}
+        INPUT_PR_TITLE: ${{ inputs.pr-title }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_ARGS: ${{ inputs.args }}
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_TITLE_DEFAULT: ${{ github.event.pull_request.title }}
+        PUSH_BEFORE: ${{ github.event.before }}
+        GITHUB_SHA_VAL: ${{ github.sha }}
+      run: |
+        set -euo pipefail
+
+        common_args=(--format github)
+        if [ -n "${INPUT_CONFIG}" ]; then
+          common_args+=(--config "${INPUT_CONFIG}")
+        fi
+        if [ -n "${INPUT_ARGS}" ]; then
+          # Split extra flags on whitespace while avoiding glob expansion.
+          set -f
+          # shellcheck disable=SC2206
+          extra=(${INPUT_ARGS})
+          set +f
+          common_args+=("${extra[@]}")
+        fi
+
+        status=0
+
+        if [ "${INPUT_MODE}" = "commits" ] || [ "${INPUT_MODE}" = "both" ]; then
+          range="${INPUT_RANGE}"
+          if [ -z "${range}" ]; then
+            if [ -n "${PR_BASE_SHA}" ] && [ -n "${PR_HEAD_SHA}" ]; then
+              range="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+            elif [ "${EVENT_NAME}" = "push" ] && [ -n "${PUSH_BEFORE}" ] && [[ ! "${PUSH_BEFORE}" =~ ^0+$ ]]; then
+              range="${PUSH_BEFORE}..${GITHUB_SHA_VAL}"
+            else
+              range="HEAD"
+            fi
+          fi
+          "${CONVCOMMIT_BIN}" "${common_args[@]}" --range "${range}" || status=1
+        fi
+
+        if [ "${INPUT_MODE}" = "pr-title" ] || [ "${INPUT_MODE}" = "both" ]; then
+          title="${INPUT_PR_TITLE:-${PR_TITLE_DEFAULT}}"
+          if [ -z "${title}" ]; then
+            echo "::error::PR title mode selected, but no PR title is available (pass inputs.pr-title or run on pull_request)."
+            exit 1
+          fi
+          "${CONVCOMMIT_BIN}" "${common_args[@]}" --message "${title}" || status=1
+        fi
+
+        if [ "${INPUT_MODE}" != "commits" ] && [ "${INPUT_MODE}" != "pr-title" ] && [ "${INPUT_MODE}" != "both" ]; then
+          echo "::error::Invalid mode '${INPUT_MODE}'. Expected 'commits', 'pr-title', or 'both'."
+          exit 1
+        fi
+
+        exit "${status}"

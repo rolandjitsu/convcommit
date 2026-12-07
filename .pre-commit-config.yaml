@@ -1,0 +1,37 @@
+# Local git hooks, managed by prek (https://github.com/j178/prek) - a fast, Rust,
+# no-Python reimplementation of pre-commit. Enable once with: prek install
+#
+# Mirrors CI where it is cheap: typos and rustfmt on commit, convcommit itself on the
+# commit message, and clippy on push.
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+
+repos:
+  - repo: https://github.com/crate-ci/typos
+    rev: v1.49.0
+    hooks:
+      - id: typos
+        stages: [pre-commit]
+
+  - repo: local
+    hooks:
+      - id: rustfmt
+        name: rustfmt
+        entry: rustfmt --edition 2024
+        language: system
+        types: [rust]
+        stages: [pre-commit]
+
+      - id: convcommit
+        name: convcommit
+        entry: cargo run --quiet --bin convcommit --
+        language: system
+        stages: [commit-msg]
+        always_run: true
+
+      - id: cargo-clippy
+        name: cargo clippy
+        entry: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+        language: system
+        types: [rust]
+        pass_filenames: false
+        stages: [pre-push]

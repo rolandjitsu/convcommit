@@ -1,0 +1,163 @@
+# convcommit
+
+A fast, zero-runtime-dependency Rust CLI, library, git hook, and GitHub Action for
+verifying [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+and **present-tense imperative** commit subjects.
+
+```text
+FAIL 3a9f1c2: fix: added missing field
+  [imperative-mood] 'added' is inflected (use base form 'add')
+
+Hint: start descriptions with a present-tense imperative verb
+(for example: "add parser", not "added" or "adds").
+```
+
+## Features
+
+- **Conventional Commits 1.0.0 validation**: type, optional scope, `!` breaking
+  indicator, description, body, and footers.
+- **Imperative present-tense mood check**: pure-Rust embedded WordNet 3.0 verb
+  lexicon (~8,700 base verbs), 1,000+ irregular verb inflections, curated
+  software verbs (`refactor`, `rebase`, `cherry-pick`, `deduplicate`, etc.), and
+  English morphological lemmatization to suggest the base verb (`added -> add`,
+  `wrote -> write`, `applies -> apply`, `pinned -> pin`).
+- **Pluggable imperative engine**: `convcommit-core` exposes an
+  `ImperativeChecker` trait so alternative backends (such as an ONNX POS tagger)
+  can be plugged in as optional features without changing the validator API.
+- **Formatting & hygiene rules**: configurable `allowed_types`, `allowed_scopes`,
+  `subject_length`, `body_line_length` (auto-exempting URLs, code blocks, and
+  git trailers), capitalization, trailing period, blank line before body, and
+  skipping merge / revert / autosquash / WIP commits.
+- **Multiple output formats**: `human`, `json`, and `github` (`::error::`
+  annotations).
+
+## Installation
+
+Prebuilt binary via `cargo-binstall`:
+
+```shell
+cargo binstall convcommit
+```
+
+From crates.io:
+
+```shell
+cargo install convcommit
+```
+
+Or download an archive directly from GitHub Releases.
+
+## CLI Usage
+
+```shell
+# Validate a commit message file (git commit-msg hook)
+convcommit .git/COMMIT_EDITMSG
+convcommit --file .git/COMMIT_EDITMSG
+
+# Validate a git revision range or single commit
+convcommit --range origin/main..HEAD
+convcommit --range HEAD
+
+# Validate a literal message (for example a PR title)
+convcommit --message "feat(cli): add range check"
+
+# Validate from stdin and emit structured JSON
+echo "fix: wrote tests" | convcommit --stdin --format json
+
+# Print the effective resolved configuration
+convcommit --print-config
+```
+
+Exit codes: `0` = valid, `1` = validation failure, `2` = CLI / config / git error.
+
+## Configuration
+
+`convcommit` automatically searches upward from the working directory (stopping
+at `.git`) for `convcommit.toml` or `.convcommit.toml`:
+
+```toml
+allowed_types = [
+    "build", "chore", "ci", "docs", "feat",
+    "fix", "perf", "refactor", "revert", "style", "test",
+]
+# allowed_scopes = ["core", "cli"]
+subject_length = 50       # 0 disables
+body_line_length = 72     # 0 disables
+subject_capitalized = "disallow" # "disallow" | "require" | "ignore"
+subject_no_period = true
+require_body_blank_line = true
+imperative = true
+extra_verbs = []          # additional imperative verbs to allow
+disallowed_verbs = []     # additional words to reject
+ignore_merge_commits = true
+ignore_revert_commits = true
+ignore_fixup_commits = true
+ignore_wip_commits = false
+```
+
+## GitHub Action
+
+### Validate all commits in a pull request
+
+```yaml
+name: Commit messages
+
+on:
+  pull_request:
+
+jobs:
+  commits:
+    name: Commit messages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: rolandjitsu/convcommit@v0.1.0
+```
+
+### Validate the PR title (squash-merge workflows)
+
+```yaml
+      - uses: rolandjitsu/convcommit@v0.1.0
+        with:
+          mode: pr-title
+```
+
+Set `mode: both` to check both commits and the PR title. See [action.yml](./action.yml)
+for all inputs (`range`, `config`, `args`, `version`).
+
+## Local git hooks (`prek` / `pre-commit`)
+
+Add to `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/rolandjitsu/convcommit
+    rev: v0.1.0
+    hooks:
+      - id: convcommit
+        stages: [commit-msg]
+```
+
+Then run `prek install --hook-type commit-msg` (or `pre-commit install --hook-type commit-msg`).
+
+## Using `convcommit-core` as a Rust library
+
+```rust
+use convcommit_core::{Config, ValidationOutcome, Validator};
+
+let validator = Validator::new(Config::default());
+assert_eq!(
+    validator.validate("feat(core): add lexicon checker"),
+    ValidationOutcome::Valid,
+);
+```
+
+To plug in a custom imperative mood backend, implement `convcommit_core::ImperativeChecker`
+and construct `Validator::with_imperative_checker(config, Arc::new(my_checker))`.
+
+## License
+
+MIT. Embedded English verb tables derive from WordNet 3.0 via `spacy-lookups-data`;
+see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
