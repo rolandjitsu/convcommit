@@ -1,5 +1,11 @@
 # convcommit
 
+[![CI](https://img.shields.io/github/actions/workflow/status/rolandjitsu/convcommit/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/rolandjitsu/convcommit/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/codecov/c/github/rolandjitsu/convcommit/main?style=flat-square)](https://codecov.io/gh/rolandjitsu/convcommit)
+[![crates.io](https://img.shields.io/crates/v/convcommit?style=flat-square)](https://crates.io/crates/convcommit)
+[![docs.rs](https://img.shields.io/docsrs/convcommit-core?style=flat-square&label=docs.rs)](https://docs.rs/convcommit-core)
+[![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
+
 A fast, zero-runtime-dependency Rust CLI, library, git hook, and GitHub Action for
 verifying [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
 and **present-tense imperative** commit subjects.
