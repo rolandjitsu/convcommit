@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a parsing bug, false positive/negative verb check, or CLI/Action failure
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: input
+    attributes:
+      label: Commit message or command
+      description: Exact commit message, CLI invocation, or GitHub Action configuration that reproduces the issue.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: convcommit.toml (optional)
+      description: Include your config file if you are not using defaults.
+      render: toml
+
+  - type: input
+    id: version
+    attributes:
+      label: Version and environment
+      description: Output of `convcommit --version`, OS, and whether running locally, via prek/pre-commit, or in GitHub Actions.
+      placeholder: "convcommit 0.1.1, macOS arm64"
+    validations:
+      required: true
