@@ -32,5 +32,9 @@ toml.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 
+[[bench]]
+name = "cli"
+harness = false
+
 [lints]
 workspace = true
