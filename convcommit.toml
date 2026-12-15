@@ -4,6 +4,8 @@ body_line_length = 72
 subject_capitalized = "disallow"
 subject_no_period = true
 imperative = true
+verify_trailers = true
+disallowed_trailers = ["Co-authored-by"]
 allowed_types = [
     "build",
     "chore",

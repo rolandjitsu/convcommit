@@ -19,16 +19,18 @@ pub mod config;
 pub mod conventional;
 pub mod imperative;
 pub mod lexicon;
+pub mod trailers;
 
 use std::sync::Arc;
 
 use serde::Serialize;
 
-pub use crate::config::{Capitalization, Config, ConfigError};
+pub use crate::config::{Capitalization, Config, ConfigError, TrailerFormat};
 pub use crate::conventional::{
     Footer, ParseError, ParsedCommit, clean_commit_message, parse_conventional,
 };
 pub use crate::imperative::{ImperativeChecker, ImperativeVerdict, LexiconChecker};
+pub use crate::trailers::{CommitMetadata, parse_name_email};
 
 /// Identifier for a validation rule that produced a [`Violation`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -52,6 +54,16 @@ pub enum Rule {
     BodyBlankLine,
     /// Body line exceeds `body_line_length`.
     BodyLineLength,
+    /// Required trailer token is missing from the commit footers.
+    RequiredTrailer,
+    /// Trailer token is disallowed or outside `allowed_trailers`.
+    DisallowedTrailer,
+    /// Trailer value does not match its expected [`TrailerFormat`].
+    TrailerFormat,
+    /// Trailer violates hygiene rules (non-canonical casing, duplicate, or stranded in body).
+    TrailerHygiene,
+    /// Attribution trailer conflicts with git commit author or committer metadata.
+    TrailerAuthor,
 }
 
 /// A single validation rule violation on a commit message.
@@ -134,6 +146,15 @@ impl Validator {
 
     /// Validate a raw commit message (git `#` comments and scissors are stripped).
     pub fn validate(&self, raw_message: &str) -> ValidationOutcome {
+        self.validate_with_metadata(raw_message, &CommitMetadata::default())
+    }
+
+    /// Validate a raw commit message together with optional git author/committer metadata.
+    pub fn validate_with_metadata(
+        &self,
+        raw_message: &str,
+        metadata: &CommitMetadata<'_>,
+    ) -> ValidationOutcome {
         let cleaned = crate::conventional::clean_commit_message_cow(raw_message);
         let first_line = cleaned.lines().next().unwrap_or("");
 
@@ -163,6 +184,7 @@ impl Validator {
         self.check_subject_period(&parsed, &mut violations);
         self.check_imperative(&parsed, &mut violations);
         self.check_body(&cleaned, &parsed, &mut violations);
+        crate::trailers::check_trailers(&self.config, &cleaned, &parsed, metadata, &mut violations);
 
         if violations.is_empty() {
             ValidationOutcome::Valid

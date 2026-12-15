@@ -341,6 +341,129 @@ fn handles_single_revision_and_error_exit_codes() {
     assert_eq!(bad_cfg.status.code(), Some(2));
 }
 
+#[test]
+fn validates_trailers_and_git_author_metadata_end_to_end() {
+    // CLI flags cover required-trailer, disallowed-trailer, trailer-format, and trailer-hygiene
+    let bad_msg =
+        "feat: add parser\n\nCo-Authored-By: Bob <bob@example.com>\nassisted-by: missing-colon";
+    let out = bin()
+        .args([
+            "--no-config",
+            "--verify-trailers",
+            "--require-trailer",
+            "Signed-off-by",
+            "--disallow-trailer",
+            "Co-authored-by",
+            "--format",
+            "json",
+            "--message",
+            bad_msg,
+        ])
+        .output()
+        .expect("run convcommit");
+    assert_eq!(out.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("parse json");
+    let rules: Vec<&str> = report["results"][0]["violations"]
+        .as_array()
+        .expect("violations")
+        .iter()
+        .map(|v| v["rule"].as_str().expect("rule str"))
+        .collect();
+    assert!(rules.contains(&"required-trailer"), "rules: {rules:?}");
+    assert!(rules.contains(&"disallowed-trailer"), "rules: {rules:?}");
+    assert!(rules.contains(&"trailer-hygiene"), "rules: {rules:?}");
+    assert!(rules.contains(&"trailer-format"), "rules: {rules:?}");
+
+    // Human format exercises rule_slug rendering for all trailer rules
+    let human_out = bin()
+        .args([
+            "--no-config",
+            "--verify-trailers",
+            "--require-trailer",
+            "Signed-off-by",
+            "--disallow-trailer",
+            "Co-authored-by",
+            "--message",
+            bad_msg,
+        ])
+        .output()
+        .expect("run convcommit");
+    assert_eq!(human_out.status.code(), Some(1));
+    let human_err = String::from_utf8_lossy(&human_out.stderr);
+    for slug in [
+        "[required-trailer]",
+        "[disallowed-trailer",
+        "[trailer-hygiene",
+        "[trailer-format",
+    ] {
+        assert!(human_err.contains(slug), "missing {slug} in: {human_err}");
+    }
+
+    // End-to-end --range check with git author/committer metadata
+    let dir = TempDir::new().expect("tempdir");
+    let repo = dir.path();
+
+    run_git(repo, &["init", "-b", "main"]);
+    run_git(repo, &["config", "user.name", "Test User"]);
+    run_git(repo, &["config", "user.email", "test@example.com"]);
+
+    fs::write(repo.join("a.txt"), "1\n").expect("write a");
+    run_git(repo, &["add", "a.txt"]);
+    run_git(
+        repo,
+        &[
+            "commit",
+            "-m",
+            "feat: add widget\n\nSigned-off-by: Test User <test@example.com>",
+        ],
+    );
+
+    let signoff_ok = bin()
+        .args([
+            "--no-config",
+            "--verify-trailers",
+            "--verify-signoff-author",
+            "--repo",
+            repo.to_str().unwrap(),
+            "--range",
+            "HEAD",
+        ])
+        .output()
+        .expect("run convcommit");
+    assert!(
+        signoff_ok.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&signoff_ok.stderr)
+    );
+
+    fs::write(repo.join("b.txt"), "2\n").expect("write b");
+    run_git(repo, &["add", "b.txt"]);
+    run_git(
+        repo,
+        &[
+            "commit",
+            "-m",
+            "fix: handle edge case\n\nSigned-off-by: Wrong User <wrong@example.com>\nCo-authored-by: Test User <test@example.com>",
+        ],
+    );
+
+    let signoff_bad = bin()
+        .args([
+            "--no-config",
+            "--verify-trailers",
+            "--verify-signoff-author",
+            "--repo",
+            repo.to_str().unwrap(),
+            "--range",
+            "HEAD",
+        ])
+        .output()
+        .expect("run convcommit");
+    assert_eq!(signoff_bad.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&signoff_bad.stderr);
+    assert!(stderr.contains("[trailer-author"), "stderr: {stderr}");
+}
+
 fn run_git(repo: &Path, args: &[&str]) -> Output {
     let out = Command::new("git")
         .arg("-C")
