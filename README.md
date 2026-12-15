@@ -127,7 +127,18 @@ jobs:
 
 ### Validate the PR title (squash-merge workflows)
 
+Include `edited` under `on.pull_request.types` so title edits re-run the check:
+
 ```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+jobs:
+  pr-title:
+    name: PR title
+    runs-on: ubuntu-latest
+    steps:
       - uses: rolandjitsu/convcommit@v0.1.0
         with:
           mode: pr-title

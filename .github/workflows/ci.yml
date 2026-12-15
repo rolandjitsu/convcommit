@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -102,30 +103,72 @@ jobs:
 
   commits:
     name: Commit messages
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
+        if: needs.changes.outputs.rust == 'true'
       - uses: Swatinem/rust-cache@v2
+        if: needs.changes.outputs.rust == 'true'
       - name: Build CLI binary
+        if: needs.changes.outputs.rust == 'true'
         run: cargo build --release --bin convcommit --locked
-      - name: Dogfood commit messages
-        uses: ./
-        with:
-          mode: commits
-          binary: ./target/release/convcommit
-      - name: Dogfood pull request title
+      - name: Dogfood commits and pull request title
         if: github.event_name == 'pull_request'
         uses: ./
         with:
-          mode: pr-title
-          binary: ./target/release/convcommit
+          mode: both
+          repository: ${{ github.repository }}
+          binary: ${{ needs.changes.outputs.rust == 'true' && './target/release/convcommit' || '' }}
+      - name: Dogfood commit messages on push
+        if: github.event_name != 'pull_request'
+        uses: ./
+        with:
+          mode: commits
+          repository: ${{ github.repository }}
+          binary: ${{ needs.changes.outputs.rust == 'true' && './target/release/convcommit' || '' }}
       - name: Smoke test PR title mode on push
         if: github.event_name != 'pull_request'
         uses: ./
         with:
           mode: pr-title
           pr-title: "feat(ci): add action smoke test"
-          binary: ./target/release/convcommit
+          repository: ${{ github.repository }}
+          binary: ${{ needs.changes.outputs.rust == 'true' && './target/release/convcommit' || '' }}
+
+  # Single required status check for branch rulesets. Passes when every upstream job
+  # succeeded or was intentionally skipped by path filtering, and fails otherwise.
+  ci:
+    name: CI
+    if: always()
+    needs: [changes, lint, test, coverage, typos, commits]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all jobs succeeded or were skipped
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          COVERAGE: ${{ needs.coverage.result }}
+          TYPOS: ${{ needs.typos.result }}
+          COMMITS: ${{ needs.commits.result }}
+        run: |
+          set -euo pipefail
+          for pair in \
+            "changes:${CHANGES}" \
+            "lint:${LINT}" \
+            "test:${TEST}" \
+            "coverage:${COVERAGE}" \
+            "typos:${TYPOS}" \
+            "commits:${COMMITS}"; do
+            name="${pair%%:*}"
+            result="${pair#*:}"
+            echo "${name}: ${result}"
+            if [ "${result}" != "success" ] && [ "${result}" != "skipped" ]; then
+              echo "::error::Job '${name}' finished with status '${result}'."
+              exit 1
+            fi
+          done
