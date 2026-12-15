@@ -177,6 +177,26 @@ assert_eq!(
 To plug in a custom imperative mood backend, implement `convcommit_core::ImperativeChecker`
 and construct `Validator::with_imperative_checker(config, Arc::new(my_checker))`.
 
+## Comparison
+
+| Capability | `convcommit` | [`committed`](https://github.com/crate-ci/committed) | [`cocogitto`](https://github.com/cocogitto/cocogitto) (`cog`) | [`commitlint`](https://commitlint.js.org/) / [`gitlint`](https://jorisroovers.com/gitlint/) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Runtime & dependencies** | ~1 MB pure-Rust binary (no Node/Python or `libgit2`; uses `git` on `PATH` only for `--range`) | Rust binary linked against `libgit2` (C) | Rust binary linked against `libgit2` (C) | Node.js or Python runtime + package tree |
+| **Conventional Commits 1.0.0** | Built-in | Built-in (`style = "conventional"`) | Built-in | Built-in (via preset) |
+| **Imperative verb check** | **Built-in**: WordNet + irregulars + software verbs | **Built-in**: static `imperative` wordlist | No | No (third-party plugins only) |
+| **Base-verb fix suggestions** | **Yes** (`wrote -> write`, `added -> add`, `pinned -> pin`) | No (pass/fail only) | No | No |
+| **Pluggable NLP / POS backend** | **Yes** (`ImperativeChecker` trait in `convcommit-core`) | No | No | Custom JS/Python rule plugins |
+| **Trailer & AI-disclosure rules** | **Built-in** (`*-by`, `Assisted-by`, author match) | No | Basic footer parsing | Custom plugins |
+| **Changelog & version bumping** | No (pairs with `knope`, `release-plz`, etc.) | No | **Yes** (changelogs, semver tags, hooks) | Paired with `semantic-release` |
+| **GitHub Action & `--format github`** | **First-party** (`commits`, `pr-title`, `both`, JSON) | Third-party / CLI | First-party Action | Third-party Actions |
+
+### When to use which
+
+- **Use `convcommit`** when you want a ~1 MB binary (or embeddable `convcommit-core` crate) without a Node/Python runtime (requiring `git` only for `--range`) that enforces Conventional Commits, **present-tense imperative verbs with concrete base-verb suggestions**, trailer/`Assisted-by` hygiene, and PR-title + commit validation across local hooks, coding-agent loops, and CI.
+- **Use `committed`** when you want non-Conventional commit styles (such as traditional unprefixed capitalized subjects) alongside `libgit2`-based history checks.
+- **Use `cocogitto` (`cog`)** when you want one tool to manage semver bumping, changelog generation, and release tagging, and do not need imperative-verb enforcement.
+- **Use `commitlint` or `gitlint`** when your repository already standardizes on a Node.js or Python toolchain and relies on custom JS/Python lint plugins.
+
 ## Benchmarks
 
 Run the zero-dependency in-process (`convcommit-core`) and end-to-end CLI invocation
