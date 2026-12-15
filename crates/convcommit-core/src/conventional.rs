@@ -346,21 +346,23 @@ fn parse_footer_paragraph(paragraph: &str) -> Vec<Footer<'_>> {
 
 /// Return `true` if a line looks like a git trailer / Conventional Commit footer.
 pub fn parse_footer_line(line: &str) -> Option<Footer<'_>> {
-    if let Some(value) = line.strip_prefix("BREAKING CHANGE: ") {
-        return Some(Footer {
-            token: "BREAKING CHANGE",
-            separator: ": ",
-            value,
-        });
-    }
-
     if let Some((token, value)) = line.split_once(": ")
-        && is_valid_footer_token(token)
+        && (is_valid_footer_token(token) || token.eq_ignore_ascii_case("BREAKING CHANGE"))
     {
         return Some(Footer {
             token,
             separator: ": ",
             value,
+        });
+    }
+
+    if let Some(token) = line.strip_suffix(':')
+        && (is_valid_footer_token(token) || token.eq_ignore_ascii_case("BREAKING CHANGE"))
+    {
+        return Some(Footer {
+            token,
+            separator: ":",
+            value: "",
         });
     }
 

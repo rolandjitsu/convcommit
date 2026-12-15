@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{ArgGroup, Parser, ValueEnum};
-use convcommit_core::{Config, Rule, ValidationOutcome, Validator, clean_commit_message};
+use convcommit_core::{
+    CommitMetadata, Config, Rule, ValidationOutcome, Validator, clean_commit_message,
+};
 use serde::Serialize;
 
 use crate::git::{CommitInput, read_git_range};
@@ -93,6 +95,22 @@ struct Cli {
     /// Skip WIP commits (`WIP`, `wip`, `[WIP]`).
     #[arg(long = "ignore-wip")]
     ignore_wip: bool,
+
+    /// Enable trailer hygiene and built-in `*-by` value format checks.
+    #[arg(long = "verify-trailers")]
+    verify_trailers: bool,
+
+    /// Verify `Signed-off-by` matches the git commit author or committer in `--range` mode.
+    #[arg(long = "verify-signoff-author")]
+    verify_signoff_author: bool,
+
+    /// Require a trailer token on every commit (repeatable).
+    #[arg(long = "require-trailer", value_name = "TOKEN")]
+    require_trailers: Vec<String>,
+
+    /// Reject a trailer token when present (repeatable).
+    #[arg(long = "disallow-trailer", value_name = "TOKEN")]
+    disallow_trailers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -155,7 +173,13 @@ fn run(cli: Cli) -> Result<bool, String> {
     for input in inputs {
         let cleaned = clean_commit_message(&input.message);
         let subject = cleaned.lines().next().unwrap_or("").to_string();
-        let outcome = validator.validate(&input.message);
+        let metadata = CommitMetadata {
+            author_name: input.author_name.as_deref(),
+            author_email: input.author_email.as_deref(),
+            committer_name: input.committer_name.as_deref(),
+            committer_email: input.committer_email.as_deref(),
+        };
+        let outcome = validator.validate_with_metadata(&input.message, &metadata);
         match &outcome {
             ValidationOutcome::Valid => passed += 1,
             ValidationOutcome::Skipped { .. } => skipped += 1,
@@ -230,6 +254,22 @@ fn load_config(cli: &Cli) -> Result<Config, String> {
     if cli.ignore_wip {
         config.ignore_wip_commits = true;
     }
+    if cli.verify_trailers {
+        config.verify_trailers = true;
+    }
+    if cli.verify_signoff_author {
+        config.verify_signoff_author = true;
+    }
+    if !cli.require_trailers.is_empty() {
+        config
+            .required_trailers
+            .extend(cli.require_trailers.iter().cloned());
+    }
+    if !cli.disallow_trailers.is_empty() {
+        config
+            .disallowed_trailers
+            .extend(cli.disallow_trailers.iter().cloned());
+    }
 
     Ok(config)
 }
@@ -237,13 +277,16 @@ fn load_config(cli: &Cli) -> Result<Config, String> {
 fn collect_inputs(cli: &Cli) -> Result<Vec<CommitInput>, String> {
     if let Some(path) = cli.file.as_deref().or(cli.commit_file.as_deref()) {
         let message = read_message_file(path)?;
-        return Ok(vec![CommitInput { sha: None, message }]);
+        return Ok(vec![CommitInput {
+            message,
+            ..CommitInput::default()
+        }]);
     }
 
     if let Some(message) = &cli.message {
         return Ok(vec![CommitInput {
-            sha: None,
             message: message.clone(),
+            ..CommitInput::default()
         }]);
     }
 
@@ -253,8 +296,8 @@ fn collect_inputs(cli: &Cli) -> Result<Vec<CommitInput>, String> {
             .read_to_string(&mut buf)
             .map_err(|err| format!("failed to read commit message from stdin: {err}"))?;
         return Ok(vec![CommitInput {
-            sha: None,
             message: buf,
+            ..CommitInput::default()
         }]);
     }
 
@@ -378,6 +421,11 @@ fn rule_slug(rule: Rule) -> &'static str {
         Rule::ImperativeMood => "imperative-mood",
         Rule::BodyBlankLine => "body-blank-line",
         Rule::BodyLineLength => "body-line-length",
+        Rule::RequiredTrailer => "required-trailer",
+        Rule::DisallowedTrailer => "disallowed-trailer",
+        Rule::TrailerFormat => "trailer-format",
+        Rule::TrailerHygiene => "trailer-hygiene",
+        Rule::TrailerAuthor => "trailer-author",
     }
 }
 

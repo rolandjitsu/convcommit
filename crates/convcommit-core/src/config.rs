@@ -1,5 +1,6 @@
 //! Configuration schema and discovery for `convcommit`.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -45,6 +46,22 @@ pub enum Capitalization {
     Ignore,
 }
 
+/// Expected value format for a git trailer / Conventional Commits footer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrailerFormat {
+    /// `Name <email@domain>` (for example `Jane Doe <jane@example.com>`).
+    NameEmail,
+    /// `<provider>:<model>` without whitespace (for example `Gemini:gemini-4-carbon`).
+    ProviderModel,
+    /// `#123`, `owner/repo#123`, `PROJ-123`, or an `http://` / `https://` URL.
+    IssueRef,
+    /// `http://` or `https://` URL without whitespace.
+    Url,
+    /// Any non-empty value after trimming whitespace.
+    NonEmpty,
+}
+
 /// Complete validation configuration for `convcommit`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -77,6 +94,19 @@ pub struct Config {
     pub ignore_fixup_commits: bool,
     /// Skip validation for work-in-progress commits (`WIP` / `wip`).
     pub ignore_wip_commits: bool,
+    /// Enable trailer hygiene checks and built-in value format checks for standard `*-by` footers.
+    pub verify_trailers: bool,
+    /// Require `Signed-off-by` (when present) to match the git commit author or committer.
+    pub verify_signoff_author: bool,
+    /// Trailer tokens required on every validated commit (matched case-insensitively).
+    pub required_trailers: Vec<String>,
+    /// Trailer tokens rejected when present (matched case-insensitively).
+    pub disallowed_trailers: Vec<String>,
+    /// Optional allowlist of permitted trailer tokens (matched case-insensitively).
+    pub allowed_trailers: Option<Vec<String>>,
+    /// Per-token trailer value format rules (matched case-insensitively; overrides built-ins).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub trailer_formats: BTreeMap<String, TrailerFormat>,
 }
 
 impl Default for Config {
@@ -99,6 +129,12 @@ impl Default for Config {
             ignore_revert_commits: true,
             ignore_fixup_commits: true,
             ignore_wip_commits: false,
+            verify_trailers: false,
+            verify_signoff_author: false,
+            required_trailers: Vec::new(),
+            disallowed_trailers: Vec::new(),
+            allowed_trailers: None,
+            trailer_formats: BTreeMap::new(),
         }
     }
 }
@@ -146,7 +182,9 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
-    use crate::config::{Capitalization, Config};
+    use std::collections::BTreeMap;
+
+    use crate::config::{Capitalization, Config, TrailerFormat};
 
     #[test]
     fn default_config_roundtrips_toml() {
@@ -208,5 +246,30 @@ mod tests {
             .expect("config found");
         assert_eq!(found_path, hidden);
         assert_eq!(cfg.subject_length, 60);
+    }
+
+    #[test]
+    fn trailer_config_fields_roundtrip_toml() {
+        let mut formats = BTreeMap::new();
+        formats.insert("Assisted-by".to_string(), TrailerFormat::ProviderModel);
+        formats.insert("Closes".to_string(), TrailerFormat::IssueRef);
+
+        let cfg = Config {
+            verify_trailers: true,
+            verify_signoff_author: true,
+            required_trailers: vec!["Signed-off-by".to_string()],
+            disallowed_trailers: vec!["Co-authored-by".to_string()],
+            allowed_trailers: Some(vec![
+                "Signed-off-by".to_string(),
+                "Assisted-by".to_string(),
+                "Closes".to_string(),
+            ]),
+            trailer_formats: formats,
+            ..Config::default()
+        };
+
+        let rendered = cfg.to_toml_string().expect("serialize trailer config");
+        let parsed = Config::from_toml_str(&rendered).expect("parse trailer config");
+        assert_eq!(cfg, parsed);
     }
 }

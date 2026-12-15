@@ -37,6 +37,11 @@ Hint: start descriptions with a present-tense imperative verb
   `subject_length`, `body_line_length` (auto-exempting URLs, code blocks, and
   git trailers), capitalization, trailing period, blank line before body, and
   skipping merge / revert / autosquash / WIP commits.
+- **Trailer & `*-by` verification**: opt-in `verify_trailers`, `verify_signoff_author`,
+  `required_trailers`, `disallowed_trailers`, `allowed_trailers`, and per-token
+  `trailer_formats` (`name-email`, `provider-model`, `issue-ref`, `url`, `non-empty`),
+  plus canonical token casing, duplicate detection, body-stranded trailer checks,
+  and git author/committer matching in `--range` mode.
 - **Multiple output formats**: `human`, `json`, and `github` (`::error::`
   annotations).
 
@@ -102,6 +107,13 @@ ignore_merge_commits = true
 ignore_revert_commits = true
 ignore_fixup_commits = true
 ignore_wip_commits = false
+verify_trailers = false
+verify_signoff_author = false
+required_trailers = []    # e.g. ["Signed-off-by"]
+disallowed_trailers = []  # e.g. ["Co-authored-by"]
+# allowed_trailers = ["Signed-off-by", "Assisted-by"]
+# [trailer_formats]
+# Assisted-by = "provider-model"
 ```
 
 ## GitHub Action
