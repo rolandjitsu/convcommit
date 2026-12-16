@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report security vulnerabilities **privately** through GitHub's
-[private vulnerability reporting](https://github.com/rolandjitsu/convcommit/security/advisories/new)
+[private vulnerability reporting](https://github.com/rusty-crab-labs/convcommit/security/advisories/new)
 (the repository's **Security -> Report a vulnerability** tab). We aim to acknowledge a report
 within a few days and will keep you updated as we work on a fix. Please do not open a public
 issue for a security problem.
