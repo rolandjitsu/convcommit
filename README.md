@@ -1,7 +1,7 @@
 # convcommit
 
-[![CI](https://img.shields.io/github/actions/workflow/status/rolandjitsu/convcommit/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/rolandjitsu/convcommit/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/codecov/c/github/rolandjitsu/convcommit/main?style=flat-square)](https://codecov.io/gh/rolandjitsu/convcommit)
+[![CI](https://img.shields.io/github/actions/workflow/status/rusty-crab-labs/convcommit/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/rusty-crab-labs/convcommit/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/codecov/c/github/rusty-crab-labs/convcommit/main?style=flat-square)](https://codecov.io/gh/rusty-crab-labs/convcommit)
 [![crates.io](https://img.shields.io/crates/v/convcommit?style=flat-square)](https://crates.io/crates/convcommit)
 [![docs.rs](https://img.shields.io/docsrs/convcommit-core?style=flat-square&label=docs.rs)](https://docs.rs/convcommit-core)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
@@ -134,7 +134,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: rolandjitsu/convcommit@v0.1.0
+      - uses: rusty-crab-labs/convcommit@v0.1.0
 ```
 
 ### Validate the PR title (squash-merge workflows)
@@ -151,7 +151,7 @@ jobs:
     name: PR title
     runs-on: ubuntu-latest
     steps:
-      - uses: rolandjitsu/convcommit@v0.1.0
+      - uses: rusty-crab-labs/convcommit@v0.1.0
         with:
           mode: pr-title
 ```
@@ -165,7 +165,7 @@ Add to `.pre-commit-config.yaml`:
 
 ```yaml
 repos:
-  - repo: https://github.com/rolandjitsu/convcommit
+  - repo: https://github.com/rusty-crab-labs/convcommit
     rev: v0.1.0
     hooks:
       - id: convcommit

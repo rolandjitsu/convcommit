@@ -155,7 +155,7 @@ jobs:
   # is exchanged for a short-lived crates.io token, so no API-token secret is stored. One-time
   # setup before the first release: `cargo publish -p <crate>` each once to claim the names
   # (`convcommit-core`, then `convcommit`), then add a GitHub Actions trusted publisher
-  # (rolandjitsu/convcommit + release.yml) on each crate's crates.io settings.
+  # (rusty-crab-labs/convcommit + release.yml) on each crate's crates.io settings.
   crates:
     name: Publish to crates.io
     needs: release
@@ -180,7 +180,7 @@ jobs:
           version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')"
           for crate in convcommit-core convcommit; do
             echo "::group::publish $crate v$version"
-            if curl -sf -H 'User-Agent: convcommit-release (github.com/rolandjitsu/convcommit)' \
+            if curl -sf -H 'User-Agent: convcommit-release (github.com/rusty-crab-labs/convcommit)' \
                 "https://crates.io/api/v1/crates/${crate}/${version}" >/dev/null; then
               echo "$crate v$version already on crates.io; skipping"
             else
