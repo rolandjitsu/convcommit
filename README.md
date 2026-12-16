@@ -134,7 +134,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: rusty-crab-labs/convcommit@v0.1.0
+      - uses: rusty-crab-labs/convcommit@v0.1.3
 ```
 
 ### Validate the PR title (squash-merge workflows)
@@ -151,7 +151,7 @@ jobs:
     name: PR title
     runs-on: ubuntu-latest
     steps:
-      - uses: rusty-crab-labs/convcommit@v0.1.0
+      - uses: rusty-crab-labs/convcommit@v0.1.3
         with:
           mode: pr-title
 ```
@@ -166,7 +166,7 @@ Add to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/rusty-crab-labs/convcommit
-    rev: v0.1.0
+    rev: v0.1.3
     hooks:
       - id: convcommit
         stages: [commit-msg]
