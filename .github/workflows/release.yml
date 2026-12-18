@@ -151,6 +151,27 @@ jobs:
             --repo "${{ github.repository }}" \
             --clobber
 
+  major-tag:
+    name: Move the major version tag
+    needs: [release, upload-assets]
+    if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Move the major tag to this release
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          major="v${VERSION%%.*}"
+          git tag -f "${major}" "v${VERSION}^{}"
+          git push -f origin "refs/tags/${major}"
+          echo "::notice::Moved ${major} to v${VERSION}."
+
   # Publish crates to crates.io in dependency order via trusted publishing: the OIDC token
   # is exchanged for a short-lived crates.io token, so no API-token secret is stored. One-time
   # setup before the first release: `cargo publish -p <crate>` each once to claim the names
