@@ -134,7 +134,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: rusty-crab-labs/convcommit@v0.1.3
+      - uses: rusty-crab-labs/convcommit@v0
 ```
 
 ### Validate the PR title (squash-merge workflows)
@@ -151,13 +151,16 @@ jobs:
     name: PR title
     runs-on: ubuntu-latest
     steps:
-      - uses: rusty-crab-labs/convcommit@v0.1.3
+      - uses: rusty-crab-labs/convcommit@v0
         with:
           mode: pr-title
 ```
 
 Set `mode: both` to check both commits and the PR title. See [action.yml](./action.yml)
 for all inputs (`range`, `config`, `args`, `version`).
+
+`@v0` tracks the latest `0.x` release; pin an exact tag or a commit SHA for
+immutable runs.
 
 ## Local git hooks (`prek` / `pre-commit`)
 
