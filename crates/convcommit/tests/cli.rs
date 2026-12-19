@@ -464,6 +464,103 @@ fn validates_trailers_and_git_author_metadata_end_to_end() {
     assert!(stderr.contains("[trailer-author"), "stderr: {stderr}");
 }
 
+#[test]
+fn range_with_missing_base_checks_all_commits_without_remotes() {
+    // First push: the pre-push hook range starts at `origin/main`, which does
+    // not exist yet.
+    let dir = TempDir::new().expect("tempdir");
+    let repo = dir.path();
+    init_repo(repo);
+    commit(repo, "a.txt", "feat: add widget");
+    commit(repo, "b.txt", "fix: added non-imperative commit");
+
+    let out = check_range(repo, "origin/main..HEAD");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("warning: range base 'origin/main' is not a commit"),
+        "stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("1 of 2 commit(s) invalid"),
+        "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn range_with_force_pushed_base_checks_commits_not_on_other_branches() {
+    // CI push event after a force-push: `before` is gone, `origin/main` holds
+    // older history, and `origin/feature` is the pushed branch (tip == HEAD).
+    let dir = TempDir::new().expect("tempdir");
+    let repo = dir.path();
+    init_repo(repo);
+    commit(repo, "a.txt", "fix: added legacy commit");
+    run_git(repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    run_git(repo, &["switch", "-c", "feature"]);
+    commit(repo, "b.txt", "feat: add widget");
+    run_git(repo, &["update-ref", "refs/remotes/origin/feature", "HEAD"]);
+
+    let missing = "0123456789abcdef0123456789abcdef01234567";
+    let ok = check_range(repo, &format!("{missing}..HEAD"));
+    assert!(
+        ok.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+
+    commit(repo, "c.txt", "fix: added another commit");
+    run_git(repo, &["update-ref", "refs/remotes/origin/feature", "HEAD"]);
+    let bad = check_range(repo, &format!("{missing}..HEAD"));
+    assert_eq!(bad.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        stderr.contains("1 of 2 commit(s) invalid"),
+        "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn range_with_missing_base_and_head_reports_git_error() {
+    let dir = TempDir::new().expect("tempdir");
+    let repo = dir.path();
+    init_repo(repo);
+    commit(repo, "a.txt", "feat: add widget");
+
+    let out = check_range(repo, "origin/main..missing");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("git log failed for range 'origin/main..missing'"),
+        "stderr: {stderr}"
+    );
+    assert!(!stderr.contains("warning:"), "stderr: {stderr}");
+}
+
+fn init_repo(repo: &Path) {
+    run_git(repo, &["init", "-b", "main"]);
+    run_git(repo, &["config", "user.name", "Test User"]);
+    run_git(repo, &["config", "user.email", "test@example.com"]);
+}
+
+fn commit(repo: &Path, file: &str, message: &str) {
+    fs::write(repo.join(file), message).expect("write file");
+    run_git(repo, &["add", file]);
+    run_git(repo, &["commit", "-m", message]);
+}
+
+fn check_range(repo: &Path, range: &str) -> Output {
+    bin()
+        .args([
+            "--no-config",
+            "--repo",
+            repo.to_str().unwrap(),
+            "--range",
+            range,
+        ])
+        .output()
+        .expect("run convcommit")
+}
+
 fn run_git(repo: &Path, args: &[&str]) -> Output {
     let out = Command::new("git")
         .arg("-C")
