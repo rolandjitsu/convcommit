@@ -20,20 +20,32 @@ pub struct CommitInput {
     pub message: String,
 }
 
+const LOG_FORMAT: &str = "--format=%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B%x1e";
+
 /// Read commit messages and author/committer metadata from git for a revision
 /// range (`base..head`) or a single revision (`HEAD`, commit SHA).
+///
+/// When `base` is not a commit in the repository (the first push before
+/// `origin/main` exists, or a CI push event whose `before` was replaced by a
+/// force-push), this reads the commits on `head` that are not on another
+/// remote-tracking branch instead, and prints a warning.
 pub fn read_git_range(range: &str, repo: Option<&Path>) -> Result<Vec<CommitInput>, String> {
-    let mut cmd = Command::new("git");
-    if let Some(dir) = repo {
-        cmd.arg("-C").arg(dir);
-    }
-    cmd.args(["log", "--format=%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B%x1e"]);
-    if !range.contains("..") {
-        cmd.args(["-n", "1"]);
-    }
-    cmd.arg(range);
+    let revs = match missing_base_head(range, repo) {
+        Some((base, head_sha)) => {
+            let revs = unpushed_revs(&head_sha, repo)?;
+            eprintln!(
+                "warning: range base '{base}' is not a commit in this repository; \
+                 checking commits not on another remote branch instead"
+            );
+            revs
+        }
+        None if range.contains("..") => vec![range.to_string()],
+        None => vec!["-n".into(), "1".into(), range.to_string()],
+    };
 
-    let output = cmd
+    let output = git(repo)
+        .args(["log", LOG_FORMAT])
+        .args(&revs)
         .output()
         .map_err(|err| format!("failed to execute git: {err}"))?;
 
@@ -82,4 +94,70 @@ pub fn read_git_range(range: &str, repo: Option<&Path>) -> Result<Vec<CommitInpu
     }
 
     Ok(commits)
+}
+
+/// Returns `base` and the resolved `head` SHA when `range` is `base..head`,
+/// `base` is not a commit here, and `head` is.
+fn missing_base_head<'a>(range: &'a str, repo: Option<&Path>) -> Option<(&'a str, String)> {
+    let (base, head) = range.split_once("..")?;
+    // `base...head` (symmetric difference) and an implicit `HEAD` base keep
+    // git's own handling.
+    if base.is_empty() || head.starts_with('.') {
+        return None;
+    }
+    let head = if head.is_empty() { "HEAD" } else { head };
+    if resolve_commit(base, repo).is_some() {
+        return None;
+    }
+    Some((base, resolve_commit(head, repo)?))
+}
+
+fn resolve_commit(rev: &str, repo: Option<&Path>) -> Option<String> {
+    let output = git(repo)
+        .args(["rev-parse", "--verify", "--quiet", "--end-of-options"])
+        .arg(format!("{rev}^{{commit}}"))
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// `head` minus every remote-tracking branch, except branches whose tip is
+/// `head`: in CI that is the branch being pushed, which would hide every
+/// commit.
+fn unpushed_revs(head_sha: &str, repo: Option<&Path>) -> Result<Vec<String>, String> {
+    let output = git(repo)
+        .args([
+            "for-each-ref",
+            "--format=%(objectname) %(refname)",
+            "refs/remotes",
+        ])
+        .output()
+        .map_err(|err| format!("failed to execute git: {err}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "git for-each-ref failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+
+    let mut revs = vec![head_sha.to_string(), "--not".to_string()];
+    revs.extend(
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .filter(|(sha, _)| *sha != head_sha)
+            .map(|(_, refname)| refname.to_string()),
+    );
+    Ok(revs)
+}
+
+fn git(repo: Option<&Path>) -> Command {
+    let mut cmd = Command::new("git");
+    if let Some(dir) = repo {
+        cmd.arg("-C").arg(dir);
+    }
+    cmd
 }
