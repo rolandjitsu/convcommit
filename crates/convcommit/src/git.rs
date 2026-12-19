@@ -43,21 +43,10 @@ pub fn read_git_range(range: &str, repo: Option<&Path>) -> Result<Vec<CommitInpu
         None => vec!["-n".into(), "1".into(), range.to_string()],
     };
 
-    let output = git(repo)
-        .args(["log", LOG_FORMAT])
-        .args(&revs)
-        .output()
-        .map_err(|err| format!("failed to execute git: {err}"))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!(
-            "git log failed for range '{range}': {}",
-            stderr.trim()
-        ));
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stdout = git_stdout(
+        git(repo).args(["log", LOG_FORMAT]).args(&revs),
+        &format!("git log failed for range '{range}'"),
+    )?;
     let mut commits = Vec::new();
     for record in stdout.split('\x1e') {
         let record = record.trim_start_matches(['\r', '\n']);
@@ -113,40 +102,32 @@ fn missing_base_head<'a>(range: &'a str, repo: Option<&Path>) -> Option<(&'a str
 }
 
 fn resolve_commit(rev: &str, repo: Option<&Path>) -> Option<String> {
-    let output = git(repo)
-        .args(["rev-parse", "--verify", "--quiet", "--end-of-options"])
-        .arg(format!("{rev}^{{commit}}"))
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+    let sha = git_stdout(
+        git(repo)
+            .args(["rev-parse", "--verify", "--quiet", "--end-of-options"])
+            .arg(format!("{rev}^{{commit}}")),
+        "git rev-parse failed",
+    )
+    .ok()?;
+    Some(sha.trim().to_string())
 }
 
 /// `head` minus every remote-tracking branch, except branches whose tip is
 /// `head`: in CI that is the branch being pushed, which would hide every
 /// commit.
 fn unpushed_revs(head_sha: &str, repo: Option<&Path>) -> Result<Vec<String>, String> {
-    let output = git(repo)
-        .args([
+    let refs = git_stdout(
+        git(repo).args([
             "for-each-ref",
             "--format=%(objectname) %(refname)",
             "refs/remotes",
-        ])
-        .output()
-        .map_err(|err| format!("failed to execute git: {err}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "git for-each-ref failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
+        ]),
+        "git for-each-ref failed",
+    )?;
 
     let mut revs = vec![head_sha.to_string(), "--not".to_string()];
     revs.extend(
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
+        refs.lines()
             .filter_map(|line| line.split_once(' '))
             .filter(|(sha, _)| *sha != head_sha)
             .map(|(_, refname)| refname.to_string()),
@@ -160,4 +141,41 @@ fn git(repo: Option<&Path>) -> Command {
         cmd.arg("-C").arg(dir);
     }
     cmd
+}
+
+/// Runs `cmd` and returns its stdout, or `context` and git's stderr when it
+/// fails.
+fn git_stdout(cmd: &mut Command, context: &str) -> Result<String, String> {
+    let output = cmd
+        .output()
+        .map_err(|err| format!("failed to execute git: {err}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("{context}: {}", stderr.trim()));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use crate::git::{git, git_stdout, missing_base_head};
+
+    #[test]
+    fn symmetric_and_implicit_base_ranges_keep_git_handling() {
+        assert_eq!(missing_base_head("a...b", None), None);
+        assert_eq!(missing_base_head("..HEAD", None), None);
+    }
+
+    #[test]
+    fn git_without_repo_uses_current_directory() {
+        assert_eq!(git(None).get_args().count(), 0);
+    }
+
+    #[test]
+    fn spawn_failure_is_reported() {
+        let err = git_stdout(&mut Command::new("convcommit-missing-git"), "unused").unwrap_err();
+        assert!(err.starts_with("failed to execute git:"), "{err}");
+    }
 }
